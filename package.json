@@ -1,0 +1,8 @@
+{
+  "name": "vless-stabilizer",
+  "version": "1.1.0",
+  "description": "VLESS subscription + WebSocket relay with health checks and failover, for cPanel Node.js hosting",
+  "main": "app.js",
+  "scripts": { "start": "node app.js" },
+  "dependencies": { "ws": "^8.18.0" }
+}
