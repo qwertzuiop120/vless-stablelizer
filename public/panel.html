@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VLESS Stabilizer</title>
+<style>
+:root{--bg:#f5f6f8;--card:#fff;--tx:#1b1f24;--mu:#6b7280;--bd:#e3e6ea;--ac:#2563eb;--ok:#16a34a;--bad:#dc2626}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1216;--card:#181c22;--tx:#e8eaed;--mu:#9aa3ad;--bd:#2a3039;--ac:#5b8def}}
+*{box-sizing:border-box}body{margin:0;font:15px system-ui,sans-serif;background:var(--bg);color:var(--tx)}
+main{max-width:860px;margin:0 auto;padding:20px}
+h1{font-size:20px}h2{font-size:16px;margin:0 0 12px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:16px;margin-bottom:16px}
+input,button{font:inherit;padding:9px 12px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx)}
+input{width:100%}button{cursor:pointer}button.p{background:var(--ac);border-color:var(--ac);color:#fff}
+button.d{color:var(--bad)}.row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}.row>input{flex:1;min-width:140px}
+.item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--bd);flex-wrap:wrap}
+.item:first-of-type{border-top:0}.mu{color:var(--mu);font-size:13px;word-break:break-all}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
+.acts{display:flex;gap:6px}#msg{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#111;color:#fff;padding:10px 16px;border-radius:8px;display:none}
+</style></head><body><main>
+<h1>VLESS Stabilizer</h1>
+
+<div class="card" id="login">
+  <h2>Sign in</h2>
+  <div class="row"><input id="key" type="password" placeholder="Admin key (from admin-key.txt or ADMIN_KEY)"><button class="p" onclick="login()">Sign in</button></div>
+</div>
+
+<div id="app" style="display:none">
+  <div class="card">
+    <h2>1. Original VLESS servers</h2>
+    <div class="row"><input id="olink" placeholder="vless://uuid@host:443?type=ws&security=tls&path=...#name"><button class="p" onclick="addOrigin()">Add</button></div>
+    <div class="mu">Works with ws or tcp (with/without TLS). Add several for automatic failover.</div>
+    <div id="origins"></div>
+  </div>
+  <div class="card">
+    <h2>2. Users &amp; subscriptions</h2>
+    <div class="row"><input id="uname" placeholder="User name"><input id="udays" type="number" min="0" placeholder="Days (empty = unlimited)"><button class="p" onclick="addUser()">Create</button></div>
+    <div id="users"></div>
+  </div>
+</div>
+<div id="msg"></div>
+<script>
+let KEY=sessionStorage.getItem('k')||'';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function toast(t){const m=$('msg');m.textContent=t;m.style.display='block';setTimeout(()=>m.style.display='none',2500)}
+async function api(method,path,body){
+  const r=await fetch(path,{method,headers:{'x-admin-key':KEY,'content-type':'application/json'},body:body?JSON.stringify(body):undefined});
+  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||r.status);return j;
+}
+async function login(){KEY=$('key').value.trim();try{await api('GET','/admin/status');sessionStorage.setItem('k',KEY);load()}catch(e){toast(e.message)}}
+async function load(){
+  try{const s=await api('GET','/admin/status');$('login').style.display='none';$('app').style.display='block';
+  $('origins').innerHTML=s.origins.length?s.origins.map(o=>`<div class="item"><div><span class="dot" style="background:${o.ok===undefined?'#999':o.ok?'var(--ok)':'var(--bad)'}"></span><b>${esc(o.name)}</b>
+   <div class="mu">${esc(o.host)}:${o.port} · ${o.type}${o.ms!==undefined?' · '+(o.ok?o.ms+' ms':'down'):''}</div></div>
+   <button class="d" onclick="delOrigin(${o.index})">Remove</button></div>`).join(''):'<div class="mu">No servers yet.</div>';
+  $('users').innerHTML=s.users.length?s.users.map(u=>`<div class="item"><div><b>${esc(u.name)}</b> ${u.expired?'<span class="mu">(expired)</span>':!u.active?'<span class="mu">(disabled)</span>':''}
+   <div class="mu">${esc(u.sub)}</div><div class="mu">${u.expires?'Expires '+new Date(u.expires).toLocaleDateString():'No expiry'}</div></div>
+   <div class="acts"><button onclick="copy('${esc(u.sub)}')">Copy link</button><button onclick="tog('${u.token}')">${u.active?'Disable':'Enable'}</button><button class="d" onclick="delUser('${u.token}')">Delete</button></div></div>`).join(''):'<div class="mu">No users yet.</div>';
+  }catch(e){KEY='';sessionStorage.removeItem('k')}
+}
+async function addOrigin(){try{await api('POST','/admin/origins',{link:$('olink').value});$('olink').value='';toast('Added');setTimeout(load,800)}catch(e){toast(e.message)}}
+async function delOrigin(i){if(confirm('Remove this server?')){await api('DELETE','/admin/origins/'+i);load()}}
+async function addUser(){try{await api('POST','/admin/users',{name:$('uname').value,days:$('udays').value});$('uname').value='';$('udays').value='';toast('User created');load()}catch(e){toast(e.message)}}
+async function delUser(t){if(confirm('Delete this user?')){await api('DELETE','/admin/users/'+t);load()}}
+async function tog(t){await api('POST','/admin/users/'+t+'/toggle');load()}
+function copy(t){navigator.clipboard.writeText(t).then(()=>toast('Copied'),()=>prompt('Copy:',t))}
+$('key').addEventListener('keydown',e=>e.key==='Enter'&&login());
+if(KEY)load();setInterval(()=>KEY&&load(),30000);
+</script></main></body></html>
